@@ -1,0 +1,31 @@
+import asyncio, sys
+from playwright.async_api import async_playwright
+HELP=open('/tmp/helpers.js').read()
+URL=sys.argv[1]
+async def main():
+    async with async_playwright() as p:
+        b = await p.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--no-sandbox'])
+        ctx = await b.new_context(viewport={'width':1280,'height':800})
+        await ctx.add_init_script("localStorage.setItem('dn_profile', JSON.stringify({name:'Lena', look:{hair:5,hairColor:3,skin:0,face:1,coat:0,scarf:0,hat:4}}))"); await ctx.add_init_script(HELP)
+        A = await ctx.new_page(); errs=[]; A.on('pageerror', lambda e: errs.append(str(e))); A.on('console', lambda m: errs.append(m.text) if m.type=='error' else None)
+        await A.goto(URL); await A.wait_for_function("window.__domnacht && __domnacht.scene.ready", timeout=20000)
+        await A.evaluate("__domnacht.createRoom()"); await A.wait_for_function("__domnacht.mode==='game'"); await A.wait_for_timeout(1300); await A.evaluate("__domnacht.ui.closeModal()")
+        await A.evaluate("window.__pays=0; window.__st=[]; const o=__domnacht.audio.pay.bind(__domnacht.audio); __domnacht.audio.pay=()=>{window.__pays++; __st.push(new Error().stack); o();}")
+        print("pays before buy", await A.evaluate("__pays"), await A.evaluate("__domnacht.me.cents"), await A.evaluate("__st"))
+        cents = lambda: A.evaluate("__domnacht.me.cents")
+        await A.evaluate("walkTo(720, 775)"); await A.keyboard.press('e'); await A.wait_for_timeout(500)
+        await A.evaluate("window.__log=[]; __domnacht.net.on(\"me\", m=>__log.push(m.me.cents))"); await A.click(".menu-item:nth-child(2) .btn.primary"); await A.wait_for_timeout(400); print("me msgs", await A.evaluate("__log")); await A.keyboard.press('Escape')
+        print('bought', await cents(), 'pay sounds', await A.evaluate("__pays"))
+        await A.keyboard.down('s'); await A.wait_for_timeout(700); await A.keyboard.up('s')
+        for i in range(3): await A.keyboard.press('q'); await A.wait_for_timeout(750)
+        await A.wait_for_timeout(3000)
+        print('ask visible', await A.evaluate("!document.querySelector('.kb-ask').classList.contains('hidden')"), await A.evaluate("document.querySelector('.kb-ask').innerText"), 'cents', await cents())
+        await A.screenshot(path='/tmp/kb_ask.png')
+        await A.click('.kb-yes'); await A.wait_for_timeout(500)
+        print('after yes', await cents(), await A.evaluate("(()=>{const i=__domnacht.me.inv.find(x=>x.stange); return [i.k,i.n,i.marks]})()"), 'pay sounds', await A.evaluate("__pays"))
+        for i in range(3): await A.keyboard.press('q'); await A.wait_for_timeout(750)
+        await A.wait_for_timeout(3000); await A.click('.kb-no'); await A.wait_for_timeout(500)
+        print('after no: glass gone', await A.evaluate("!__domnacht.me.inv.some(x=>x.stange)"), await cents())
+        print('errors', errs[:4])
+        await b.close()
+asyncio.run(main())

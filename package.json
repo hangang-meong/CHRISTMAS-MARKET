@@ -1,0 +1,13 @@
+{
+  "name": "domnacht",
+  "version": "1.0.0",
+  "description": "DOMNACHT — Ein Winterabend mit Freunden. Cozy multiplayer Christmas market game.",
+  "type": "module",
+  "private": true,
+  "engines": { "node": ">=22.5" },
+  "scripts": {
+    "start": "node server/index.js",
+    "dev": "ANGEL_FIRST_MS=15000 ANGEL_EVERY_MS=60000 node --watch server/index.js",
+    "test": "node --test tests/*.test.js"
+  }
+}
