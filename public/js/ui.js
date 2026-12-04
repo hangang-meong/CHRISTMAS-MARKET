@@ -172,7 +172,7 @@ export class UI {
     this.coasterBtn = h('button', { class: 'coaster-btn hidden', onclick: () => { g.audio.init(); g.audio.click(); this.toggleCoaster(); } }, h('span', { class: 'cst-ico' }), h('span', { class: 'cst-lbl' }));
     this.eatBtn = h('button', { class: 'eat-btn hidden', onclick: () => { g.audio.init(); this.eatNow(); } }, h('span', { class: 'eat-ico' }), h('span', { class: 'eat-txt' }, h('b', { class: 'eat-lbl' }), h('small', { class: 'eat-sub' })), this.isTouch ? null : h('span', { class: 'eat-key', text: 'Q' }));
     const bottom = h('div', { class: 'hud-bottom' },
-      h('div', { class: 'bar-center' }, this.handsBtn, ...(this.isTouch ? [] : [this.treeBtn, this.eatBtn, this.coasterBtn]),
+      this.barCenter = h('div', { class: 'bar-center' }, this.handsBtn, ...(this.isTouch ? [] : [this.treeBtn, this.eatBtn, this.coasterBtn]),
         h('div', { class: 'emote-wrap' }, this.emoteMenu, ib(t('emote'), svgIcon('smile'), () => this.emoteMenu.classList.toggle('hidden'))),
         ib(t('snowball'), svgIcon('snow'), () => g.throwSnow(0, 0, true)),
         ib(t('photo'), svgIcon('camera'), () => this.togglePhoto()), this.actBtn));
@@ -182,6 +182,7 @@ export class UI {
     this.touchStack = this.isTouch ? h('div', { class: 'touch-stack' }, this.treeBtn, this.eatBtn, this.coasterBtn) : null;
     this.hud = h('div', { class: 'hud' }, top, this.clockEl, this.kbChip, this.kbAskEl, this.chatEl, this.touchStack, bottom);
     this.root.append(this.hud);
+    if (this.g.extras) this.g.extras.makeButtons(this);
     if (this.isTouch) this.root.append(this.joystick());
     this.refreshMe(); this.refreshPlayers(); this.refreshCtx();
   }
@@ -214,6 +215,7 @@ export class UI {
   }
   toggleCoaster() { const it = this.stange(); if (it) this.g.net.send({ t: 'coaster', uid: it.uid }); }
   eatNow() { const it = this.edible(); if (it) this.g.net.send({ t: 'bite', uid: it.uid }); }
+  addCtxButton(b) { const host = this.touchStack || this.barCenter; if (host === this.barCenter) host.insertBefore(b, host.children[1] || null); else host.append(b); }
   refreshTree() {
     if (!this.treeBtn || !this.g.me) return;
     const near = this.g.mode === 'game' && this.g.nearTree(); this.treeBtn.classList.toggle('hidden', !near); if (!near) return;
@@ -323,7 +325,7 @@ export class UI {
     if (this.clockEl) {
       const tl = this.clockEl.querySelector('.clock-t'), ev = this.clockEl.querySelector('.clock-ev');
       if (tl.textContent !== clk.label) tl.textContent = clk.label;
-      const cur = ['lighting', 'sale', 'sax', 'parade', 'blizzard', 'closing'].find((x) => clk.active.has(x));
+      const cur = ['lighting', 'sale', 'sax', 'parade', 'blizzard', 'fight', 'wichtel', 'closing'].find((x) => clk.active.has(x));
       let txt = cur ? this.evName(cur) : '';
       if (!cur) { const nx = D.EVENTS.find((e) => e.id !== 'announce' && e.at > clk.u); if (nx) txt = t('next') + ' ' + fmtEv(nx.at) + ' ' + this.evName(nx.id); }
       if (ev.textContent !== txt) ev.textContent = txt;
@@ -421,7 +423,7 @@ export class UI {
     const vctx = vc.getContext('2d'); vctx.scale(dpr, dpr); const gr = vctx.createRadialGradient(60, 70, 4, 60, 70, 80); gr.addColorStop(0, '#f0c78a'); gr.addColorStop(1, '#8a5a36'); vctx.fillStyle = gr; rr(vctx, 0, 0, 120, 130, 14); vctx.fill();
     vctx.save(); vctx.translate(60, 132); vctx.scale(1.85, 1.85); drawVendor(vctx, st.vendor, 0, 0, 1, true); vctx.restore();
     const row = this.vendorLineRow || PHRASES[0];
-    const visits = (me.regular || {})[st.id] || 0, sale = !st.souvenir && !st.wear && this.g.clock().active.has('sale');
+    const visits = (me.regular || {})[st.id] || 0, sale = !st.wear && st.items.some((i) => D.FOODS[i] && !D.SOUVENIRS[i]) && this.g.clock().active.has('sale');
     el.append(h('div', { class: 'vendor' }, vc, h('div', { class: 'speech' }, h('div', { class: 'de gothic', text: row[0] }), h('div', { class: 'tr', text: tr(row) }), h('div', { class: 'muted small', text: VENDORS[st.vendor].name + (visits >= 2 ? ' · ' + t('regularTag', { n: visits }) : '') }))));
     if (sale) el.append(h('div', { class: 'sale-banner', text: t('saleBanner') }));
     if (st.id === 'wurst') { const cb = h('input', { type: 'checkbox' }); cb.checked = !!this.shopSenf; cb.addEventListener('change', () => { this.shopSenf = cb.checked; }); el.append(h('label', { class: 'for-row' }, cb, h('span', { text: t('senf') }))); }
@@ -438,15 +440,15 @@ export class UI {
     }
     const board = h('div', { class: 'menu-board' });
     for (const id of st.items) {
-      const souv = !!st.souvenir, wear = !!st.wear, list0 = souv ? D.SOUVENIRS[id].price : wear ? D.WEARS[id].price : D.FOODS[id].price, drink = !souv && !wear && D.FOODS[id].drink;
-      const base = sale ? Math.max(100, list0 - 100) : list0;
+      const wear = !!st.wear, souv = !wear && !!D.SOUVENIRS[id], list0 = souv ? D.SOUVENIRS[id].price : wear ? D.WEARS[id].price : D.FOODS[id].price, drink = !souv && !wear && D.FOODS[id].drink;
+      const base = sale && !souv && !wear ? Math.max(100, list0 - 100) : list0;
       const dep = drink && D.FOODS[id].hot && !(this.useMug && this.shopFor === g.myId) ? D.DEPOSIT : 0, total = base + dep;
       const v = souv ? { k: 'souv', id } : wear ? { k: 'wear', id } : drink ? { k: 'drink', id, n: 4, max: 4, design: id === 'koelsch' ? 'stange' : 'red' } : { k: 'food', id, n: 1, max: 1 };
       const info = ITEMS[id];
       const buy = h('button', { class: 'btn primary', disabled: me.cents < total ? true : null, onclick: () => { g.net.send({ t: 'buy', stall: st.id, item: id, forId: this.shopFor !== g.myId ? this.shopFor : null, mug: this.useMug, senf: id === 'bratwurst' && this.shopSenf }); g.audio.click(); } }, t('buy') + ' ' + euro(total));
       board.append(h('div', { class: 'menu-item' }, h('div', { class: 'mi-icon' }, iconCanvas(v, 64, 2)),
         h('div', { class: 'mi-text' }, h('div', { class: 'mi-de gothic', text: info.de }), h('div', { class: 'mi-tr', text: info[LANG] }), h('div', { class: 'mi-desc', text: LANG === 'ko' ? info.dko : info.den }), dep ? h('div', { class: 'mi-dep', text: t('deposit') }) : null),
-        h('div', { class: 'mi-buy' }, h('div', { class: 'price' }, sale ? h('s', { class: 'old', text: euro(list0) }) : null, euro(base)), buy, me.cents < total ? h('div', { class: 'muted small', text: t('notEnough') }) : null)));
+        h('div', { class: 'mi-buy' }, h('div', { class: 'price' }, base !== list0 ? h('s', { class: 'old', text: euro(list0) }) : null, euro(base)), buy, me.cents < total ? h('div', { class: 'muted small', text: t('notEnough') }) : null)));
     }
     el.append(board);
     if (hot) {
@@ -518,6 +520,7 @@ export class UI {
     const wearSlot = it.k === 'wear' ? 'w_' + D.WEARS[it.id].slot : it.k === 'acc' ? (it.id === 'brooch' ? 'pin' : 'crown') : (it.id === 'lebkuchenherz' && it.k === 'food') || it.id === 'herzanhaenger' ? 'neck' : null;
     if (wearSlot) A(eqSlot === wearSlot ? t('unwear') : t('wear'), () => g.net.send({ t: 'equip', slot: wearSlot, uid: eqSlot === wearSlot ? null : it.uid }));
     if (it.k === 'pet') A(eqSlot === 'pet' ? t('unequipPet') : t('equipPet'), () => g.net.send({ t: 'equip', slot: 'pet', uid: eqSlot === 'pet' ? null : it.uid }), 'primary');
+    if (['souv', 'wear', 'mug'].includes(it.k) && !eqSlot) A(t('placeDown'), () => { g.net.send({ t: 'place', uid: it.uid }); this.invSel = null; this.closeModal(); });
     if (it.k === 'souv' && it.id === 'spieluhr') A(t('play'), () => g.net.send({ t: 'use', uid: it.uid }), 'primary');
     if (it.k === 'souv' && it.id === 'schneekugel') A(t('shake'), () => { g.emote('shake'); this.snowGlobe(); }, 'primary');
     if (it.k === 'postcard' && (it.msg || it.from)) A('✉', () => this.viewPostcard(it));

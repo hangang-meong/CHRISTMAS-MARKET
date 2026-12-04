@@ -166,10 +166,36 @@ test('shaking the tree drops 3 money bags (€0.50–€10), sometimes a cute gi
   const room = a.room, bags = room.drops.filter((d) => d.kind === 'bag'), gifts = room.drops.filter((d) => d.kind === 'gift');
   assert.equal(bags.length, 3); assert.equal(gifts.length, 1); assert.ok(D.TREE_GIFTS.includes(gifts[0].item));
   for (const b of bags) { assert.ok(b.cents >= 50 && b.cents <= 1000 && b.cents % 10 === 0); assert.ok(!D.blocked(b.x, b.y, 10)); }
-  a.msg({ t: 'shakeTree' }); assert.equal(a.last('treeShake').a, 'tired'); assert.equal(room.drops.length, 4, 'no extra drops while tired');
-  const start = a.p().rec.cents, total = bags.reduce((s, b) => s + b.cents, 0);
+  a.msg({ t: 'shakeTree' }); assert.equal(a.last('treeShake').a, 'tired'); const coins = room.drops.filter((d) => d.kind === 'tcoin'); assert.equal(coins.length, D.TREE_SHAKE.coins); for (const c of coins) assert.ok(c.cents >= 10 && c.cents <= 50);
+  assert.equal(room.drops.length, 4 + D.TREE_SHAKE.coins, 'no extra drops while tired');
+  const start = a.p().rec.cents, total = [...bags, ...coins].reduce((s, b) => s + b.cents, 0);
   adv(800); for (const d of [...room.drops]) { at(a, d.x, d.y); adv(40); }
   assert.equal(a.p().rec.cents, start + total);
   assert.ok(a.p().rec.inv.some((i) => i.k === 'souv' && i.id === gifts[0].item), 'gift in the bag');
   adv(30000); at(a, D.TREE.x, D.TREE.y + 90); a.msg({ t: 'shakeTree' }); assert.equal(a.last('treeShake').a, 'shake');
+});
+
+test('every little hut is a real shop: food, souvenirs, and hot mead with a deposit', () => {
+  const { client } = setup({ dogMin: 1e9, dogMax: 1e9, npcMin: 1e9, npcMax: 1e9 });
+  const a = client('A'); a.msg({ t: 'create' });
+  for (const h of D.HUTS) {
+    assert.ok(h.items && h.items.length, h.sign + ' sells something');
+    at(a, h.x, h.y + 30);
+    a.p().rec.cents = 5000; a.p().rec.inv = [];
+    for (const id of h.items) {
+      a.msg({ t: 'buy', stall: h.id, item: id });
+      const me = a.last('me').me, it = me.inv[me.inv.length - 1];
+      assert.equal(it.id, id, `${h.sign}: bought ${id}`);
+      assert.equal(it.k, D.SOUVENIRS[id] ? 'souv' : D.FOODS[id].drink ? 'drink' : 'food');
+    }
+  }
+  const honey = D.HUTS.find((h) => h.id === 'h_honig'); at(a, honey.x, honey.y + 30); a.p().rec.cents = 5000; a.p().rec.inv = [];
+  a.msg({ t: 'buy', stall: 'h_honig', item: 'met' });
+  assert.equal(a.p().rec.cents, 5000 - D.FOODS.met.price - D.DEPOSIT, 'mead comes with a Pfand mug');
+  at(a, 1600, 1500); a.msg({ t: 'buy', stall: 'h_crepes', item: 'crepe' }); assert.equal(a.last('err').e, 'far');
+});
+
+test('no two shops sell the same thing', () => {
+  const seen = new Map();
+  for (const s of D.SHOPS) for (const i of s.items) { assert.ok(!seen.has(i), `${i} is sold at ${seen.get(i)} and ${s.id}`); seen.set(i, s.id); }
 });

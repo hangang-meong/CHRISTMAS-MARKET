@@ -5,7 +5,15 @@ const N = { C4: 60, D4: 62, E4: 64, F4: 65, G4: 67, A4: 69, Bb4: 70, B4: 71, C5:
 const STILLE = [['G4', 3], ['A4', 1], ['G4', 2], ['E4', 6], ['G4', 3], ['A4', 1], ['G4', 2], ['E4', 6], ['D5', 4], ['D5', 2], ['B4', 6], ['C5', 4], ['C5', 2], ['G4', 6],
   ['A4', 4], ['A4', 2], ['C5', 3], ['B4', 1], ['A4', 2], ['G4', 3], ['A4', 1], ['G4', 2], ['E4', 6], ['A4', 4], ['A4', 2], ['C5', 3], ['B4', 1], ['A4', 2], ['G4', 3], ['A4', 1], ['G4', 2], ['E4', 6],
   ['D5', 4], ['D5', 2], ['F5', 3], ['D5', 1], ['B4', 2], ['C5', 6], ['E5', 6], ['C5', 2], ['G4', 2], ['E4', 2], ['G4', 3], ['F4', 1], ['D4', 2], ['C4', 12]];
-const STILLE_BASS = ['C3', 'C3', 'C3', 'C3', 'G3', 'C3', 'F3', 'C3', 'F3', 'C3', 'F3', 'C3', 'G3', 'C3', 'C3', 'G3', 'C3', 'C3'];
+// one chord per 6/8 bar, matched to the melody above (C major)
+const STILLE_CHORDS = 'CCCCGGCCFFCCFFCCGGCCCGCC';
+// harmony helpers, all kept inside C major so every voice stays in tune
+const SCALE = [0, 2, 4, 5, 7, 9, 11];
+const thirdBelow = (m) => { const pc = ((m % 12) + 12) % 12, base = m - pc, i = SCALE.indexOf(pc); if (i < 0) return m - 3; let j = i - 2, o = base; if (j < 0) { j += 7; o -= 12; } return o + SCALE[j]; };
+const CHORD_TONES = { C: [0, 4, 7], F: [5, 9, 0], G: [7, 11, 2] };
+const BASS_ROOT = { C: 48, F: 41, G: 43 };
+const chordOfNote = (m) => { const pc = ((m % 12) + 12) % 12; return [5, 9, 10].includes(pc) ? 'F' : [2, 11].includes(pc) ? 'G' : 'C'; };
+const tenorFor = (alto, ch) => { let best = alto - 5, bd = 99; for (let m = alto - 12; m < alto; m++) if (CHORD_TONES[ch].includes(((m % 12) + 12) % 12)) { const d = Math.abs(m - (alto - 5)); if (d < bd) { bd = d; best = m; } } return best; };
 // O Tannenbaum (trad.) — 3/4, beat = eighth
 const TANNE = [['G4', 2], ['C5', 1.5], ['C5', 0.5], ['C5', 3], ['D5', 2], ['E5', 1.5], ['E5', 0.5], ['E5', 3], ['E5', 2], ['D5', 2], ['E5', 2], ['F5', 4], ['B4', 2], ['D5', 4], ['C5', 2], ['C5', 4],
   ['G5', 2], ['G5', 2], ['E5', 2], ['A5', 3], ['G5', 2], ['G5', 2], ['F5', 2], ['F5', 3], ['F5', 2], ['F5', 2], ['D5', 2], ['G5', 3], ['F5', 2], ['F5', 2], ['E5', 2], ['E5', 4], ['G4', 2], ['C5', 1.5], ['C5', 0.5], ['C5', 3], ['D5', 2], ['E5', 1.5], ['E5', 0.5], ['E5', 3], ['E5', 2], ['D5', 2], ['E5', 2], ['F5', 4], ['B4', 2], ['D5', 4], ['C5', 6]];
@@ -76,7 +84,7 @@ export class Audio {
     while (s.t < ahead) {
       const [n, d] = s.song[s.i];
       this.piano(this.bgmGain, n, s.t, d * s.beat, 0.085);
-      if (s.bar % 3 === 0) { const bass = STILLE_BASS[Math.floor(s.bar / 3) % STILLE_BASS.length]; this.tone(this.bgmGain, mtof(N[bass]), s.t, 1.6, { vol: 0.045, type: 'sine', rev: 0.3 }); }
+      if (s.bar % 3 === 0) { const ch = s.song === STILLE ? STILLE_CHORDS[Math.floor(s.bar / 6) % STILLE_CHORDS.length] : chordOfNote(N[n] ?? 60); this.tone(this.bgmGain, mtof(BASS_ROOT[ch]), s.t, 1.6, { vol: 0.045, type: 'sine', rev: 0.3 }); }
       if (Math.random() < 0.25) this.box(this.bgmGain, n, s.t + s.beat * 0.5, 0.025);
       s.t += d * s.beat; s.bar += d; s.i++;
       if (s.i >= s.song.length) { s.i = 0; s.t += 2.5; this.songIdx = (this.songIdx + 1) % this.songs.length; s.song = this.songs[this.songIdx]; s.beat = s.song === STILLE ? 0.27 : 0.24; }
@@ -85,9 +93,10 @@ export class Audio {
     const ch = this.qseq;
     if (this.choirMix < 0.01) ch.t = Math.max(ch.t, c.currentTime + 0.1);
     while (this.choirMix >= 0.01 && ch.t < ahead) {
-      const [n, d] = STILLE[ch.i], m = N[n], dur = d * ch.beat;
-      this.voice(m, ch.t, dur, 0.06); this.voice(m - 4 + (m % 12 === 0 ? 1 : 0), ch.t, dur, 0.04); this.voice(m - 12, ch.t, dur, 0.035);
-      if (ch.bar % 6 === 0) { const bass = STILLE_BASS[Math.floor(ch.bar / 6) % STILLE_BASS.length]; this.voice(N[bass], ch.t, ch.beat * 6, 0.04); }
+      const [n, d] = STILLE[ch.i], m = N[n], dur = d * ch.beat, chord = STILLE_CHORDS[Math.floor(ch.bar / 6) % STILLE_CHORDS.length];
+      const alto = thirdBelow(m);
+      this.voice(m, ch.t, dur, 0.042); this.voice(alto, ch.t, dur, 0.026); this.voice(tenorFor(alto, chord), ch.t, dur, 0.022);
+      if (ch.bar % 6 === 0) this.voice(BASS_ROOT[chord], ch.t, ch.beat * 6, 0.03);
       ch.t += dur; ch.bar += d; ch.i++; if (ch.i >= STILLE.length) { ch.i = 0; ch.bar = 0; ch.t += 1.8; }
     }
     // saxophone busker: O Tannenbaum and Jingle Bells, swung, an octave down
@@ -106,8 +115,8 @@ export class Audio {
     const c = this.ctx, g = c.createGain(), f = c.createBiquadFilter(), f2 = c.createBiquadFilter();
     f.type = 'bandpass'; f.frequency.value = 700; f.Q.value = 1.2; f2.type = 'lowpass'; f2.frequency.value = 2200;
     g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + 0.12); g.gain.setValueAtTime(vol, t + Math.max(0.13, dur - 0.1)); g.gain.linearRampToValueAtTime(0, t + dur + 0.25);
-    const lfo = c.createOscillator(), lg = c.createGain(); lfo.frequency.value = 5 + Math.random(); lg.gain.value = 3; lfo.connect(lg);
-    for (const det of [-6, 0, 7]) { const o = c.createOscillator(); o.type = 'sawtooth'; o.frequency.value = mtof(m); o.detune.value = det; lg.connect(o.frequency); o.connect(f); o.start(t); o.stop(t + dur + 0.3); }
+    const lfo = c.createOscillator(), lg = c.createGain(); lfo.frequency.value = 5 + Math.random() * 0.6; lg.gain.setValueAtTime(0, t); lg.gain.linearRampToValueAtTime(9, t + Math.min(0.5, dur * 0.6)); lfo.connect(lg);
+    for (const det of [-4, 0, 4]) { const o = c.createOscillator(); o.type = 'sawtooth'; o.frequency.value = mtof(m); o.detune.value = det; lg.connect(o.detune); o.connect(f); o.start(t); o.stop(t + dur + 0.3); }
     lfo.start(t); lfo.stop(t + dur + 0.3);
     f.connect(f2); f2.connect(g); g.connect(this.choirGain); const r = c.createGain(); r.gain.value = 0.7; g.connect(r); r.connect(this.rev.input);
   }
@@ -125,7 +134,7 @@ export class Audio {
     f.connect(lp); lp.connect(g); g.connect(this.saxGain); const r = c.createGain(); r.gain.value = 0.5; g.connect(r); r.connect(this.rev.input);
   }
   setSax(mix) { if (!this.ctx) return; this.saxMix = mix; this.saxGain.gain.setTargetAtTime(mix * 1.2, this.ctx.currentTime, 0.4); }
-  setChoir(mix) { if (!this.ctx) return; this.choirMix = mix; this.choirGain.gain.setTargetAtTime(mix * 1.1, this.ctx.currentTime, 0.4); const live = Math.max(mix, this.saxMix || 0); if (live > 0.01) this.bgmGain.gain.setTargetAtTime(Math.max(0.15, 1 - live), this.ctx.currentTime, 0.4); }
+  setChoir(mix) { if (!this.ctx) return; this.choirMix = mix; this.choirGain.gain.setTargetAtTime(mix * 1.1, this.ctx.currentTime, 0.4); const live = Math.max(mix, this.saxMix || 0); if (live > 0.01) this.bgmGain.gain.setTargetAtTime(Math.max(0.08, 1 - live * 1.05), this.ctx.currentTime, 0.4); }
   toll() { if (!this.ok()) return; this.tone(this.bus.sfx, 98, this.t, 6, { vol: 0.22, attack: 0.004, partials: [[1, 1, 'sine'], [2, 0.6, 'sine'], [2.4, 0.4, 'sine'], [3, 0.25, 'sine'], [4.2, 0.15, 'sine']], rev: 0.9 }); }
   yelp() { if (!this.ok()) return; const c = this.ctx, t = c.currentTime, o = c.createOscillator(), g = c.createGain(); o.type = 'triangle'; o.frequency.setValueAtTime(500, t); o.frequency.exponentialRampToValueAtTime(1400, t + 0.18); o.frequency.exponentialRampToValueAtTime(700, t + 0.32); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.08, t + 0.03); g.gain.exponentialRampToValueAtTime(0.001, t + 0.36); o.connect(g); g.connect(this.bus.sfx); o.start(t); o.stop(t + 0.4); }
   setCarousel(mix) { if (!this.ctx) return; this.carGain.gain.setTargetAtTime(mix * 0.9, this.ctx.currentTime, 0.3); if (this.choirMix <= 0.01) this.bgmGain.gain.setTargetAtTime(1 - mix * 0.7, this.ctx.currentTime, 0.3); }

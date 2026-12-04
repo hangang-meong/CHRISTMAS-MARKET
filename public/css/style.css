@@ -367,3 +367,44 @@ body.photo-mode .hud, body.photo-mode .joy { display: none; }
   .clock-pill { top: calc(max(12px, env(safe-area-inset-top)) + 112px); bottom: auto; max-width: 70vw; }
   .kb-chip, .kb-ask { top: calc(max(12px, env(safe-area-inset-top)) + 168px); }
 }
+
+/* the tree-shake button glows and pulses while it is ready */
+.tree-btn { border-color: var(--gold); background: linear-gradient(180deg, #fffaf0, #f6e6c2); min-height: 58px; }
+.tree-btn .tree-lbl { font-size: 16px; color: #9a3640; }
+.tree-btn:not(.cool) { animation: treePulse 1.4s ease-in-out infinite; }
+@keyframes treePulse { 0%, 100% { box-shadow: 0 3px 0 rgba(107,75,52,.55), 0 0 0 0 rgba(242,207,106,0.75); } 50% { box-shadow: 0 3px 0 rgba(107,75,52,.55), 0 0 0 10px rgba(242,207,106,0); } }
+
+/* extras: scoreboard (fight / Fangen / Wichteln), story card, gift picker, context buttons */
+.ex-hud { position: absolute; left: max(16px, env(safe-area-inset-left)); top: calc(max(12px, env(safe-area-inset-top)) + 84px); padding: 8px 16px; border-radius: 16px; background: rgba(38,40,66,0.9); border: 2px solid var(--gold); color: var(--cream); font: 700 14px var(--body); text-align: left; box-shadow: 0 6px 16px rgba(0,0,0,.35); pointer-events: none; z-index: 4; max-width: min(92vw, 420px); }
+.ex-hud small { font-weight: 600; opacity: .85; font-size: 12px; }
+@media (max-width: 760px) and (pointer: coarse) { .ex-hud { top: calc(max(12px, env(safe-area-inset-top)) + 214px); font-size: 13px; } }
+.ctx-btn .eat-ico { font-size: 24px; display: grid; place-items: center; }
+.prost-btn { border-color: #c99234; background: linear-gradient(180deg, #fffaf0, #f9e7b8); }
+.sing-btn, .note-btn { border-color: #8e6fc4; }
+.tag-btn { border-color: #4d6c9c; background: linear-gradient(180deg, #f6fbff, #dce9f6); }
+.wichtel-btn { border-color: var(--red); background: linear-gradient(180deg, #fff7f4, #f8dcdf); animation: treePulse 1.6s ease-in-out infinite; }
+.note-btn .eat-ico { font-size: 28px; color: #8e6fc4; }
+.story-card .story p { line-height: 1.75; margin: 0 0 12px; font-size: 15px; }
+.story-card .story-reward { font-weight: 800; color: var(--red); }
+.wichtel .inv-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 8px; max-height: 50vh; overflow: auto; }
+.wichtel .inv-cell { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px 4px; border-radius: 12px; border: 2px solid var(--wood); background: #fffaf0; cursor: pointer; font: 600 11px var(--body); color: var(--ink); }
+.wichtel .inv-cell:hover { border-color: var(--red); background: #fff2e6; }
+
+/* ice tricks: compact round buttons so they fit on phones next to Fangen */
+.jump-btn, .spin-btn { border-color: #4d6c9c; background: linear-gradient(180deg, #f6fbff, #dce9f6); }
+.jump-btn.cool, .spin-btn.cool { opacity: .55; }
+@media (pointer: coarse) { .touch-stack { flex-direction: column; } .touch-stack .jump-btn, .touch-stack .spin-btn { min-height: 54px; } .touch-stack .jump-btn .cb-sub, .touch-stack .spin-btn .cb-sub, .touch-stack .tag-btn .cb-sub { display: none; } }
+
+/* arcade booths */
+.arcade-card .arcade { display: flex; flex-direction: column; align-items: center; gap: 12px; }
+.ar-rules { line-height: 1.6; margin: 0; }
+.ar-tiers { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; width: 100%; }
+.ar-tier { display: flex; flex-direction: column; align-items: center; padding: 8px; border-radius: 12px; background: #fff7ea; border: 2px solid var(--wood); }
+.ar-tier.prize { border-color: var(--red); background: #fff0f0; }
+.ar-tier span { font-weight: 800; color: var(--red); }
+.ar-canvas { width: min(360px, 86vw, calc((100vh - 170px) * 0.69)); aspect-ratio: 360 / 520; border-radius: 16px; touch-action: none; box-shadow: 0 6px 18px rgba(0,0,0,.25); }
+.ar-result { text-align: center; padding: 16px 0; }
+.ar-score { font: 800 34px Georgia, serif; color: var(--red); }
+.ar-pay { font-weight: 800; margin-top: 6px; }
+.ar-prize { margin-top: 8px; font-weight: 800; color: #6a4a9a; }
+.btn.big { min-height: 52px; font-size: 17px; padding: 0 28px; }

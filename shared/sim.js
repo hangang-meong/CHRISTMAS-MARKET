@@ -6,7 +6,7 @@ import { SHOOT, shootPattern, shootPos } from './minigames.js';
 const CODE_CH = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const num = (v) => typeof v === 'number' && Number.isFinite(v);
-const EMOTES = ['wave', 'happy', 'heart', 'peace', 'laugh', 'smile', 'mugup', 'sitpose', 'hugpose', 'eat', 'drink', 'throw', 'shake'];
+const EMOTES = ['wave', 'happy', 'heart', 'peace', 'laugh', 'smile', 'mugup', 'sitpose', 'hugpose', 'eat', 'drink', 'throw', 'shake', 'spin', 'jump2'];
 const EQUIP_SLOTS = ['pet', 'pin', 'neck', 'crown', 'w_hat', 'w_scarf', 'w_mit', 'w_fx'];
 const rnd = (a, b) => a + Math.random() * (b - a);
 const MAX_INV = 90;
@@ -128,7 +128,7 @@ export class GameServer {
 }
 
 export function selfView(rec) {
-  return { id: rec.id, name: rec.name, look: rec.look, cents: rec.cents, inv: rec.inv, equip: rec.equip, album: rec.album, unlocked: rec.unlocked, regular: rec.regular || {} };
+  return { id: rec.id, name: rec.name, look: rec.look, cents: rec.cents, inv: rec.inv, equip: rec.equip, album: rec.album, unlocked: rec.unlocked, regular: rec.regular || {}, heinzel: rec.heinzel || [] };
 }
 function itemView(it) {
   if (!it) return null;
@@ -151,6 +151,7 @@ class Room {
     this.wishes = []; this.snowmen = D.SNOW_SITE.slots.map(() => ({ parts: [0, 0, 0], deco: {}, by: [] }));
     this.day = 0; this.stats = new Map();
     this.koebes = []; this.koebesBusy = new Set();
+    this.extrasInit();
   }
   clock(now) { return D.marketClock(now - this.created, this.gs.cfg.cycle); }
   stat(p, k, n = 1) { if (!p) return; let s = this.stats.get(p.id); if (!s) { s = {}; this.stats.set(p.id, s); } s[k] = (s[k] || 0) + n; }
@@ -203,10 +204,10 @@ class Room {
       t: 'welcome', code: this.code, iid: this.iid, now, created: this.created, you: rec.id, me: selfView(rec),
       players: [...this.players.values()].map((q) => this.pub(q)),
       angel: { spot: this.angel.spot, next: this.angel.next }, carousel: this.carousel, seats: this.seats,
-      market: { created: this.created, cycle: this.gs.cfg.cycle }, drops: this.drops.map(dropView), dog: this.dogView(), npc: this.npcView(), wishes: this.wishes, snowmen: this.snowmen,
+      market: { created: this.created, cycle: this.gs.cfg.cycle }, drops: this.drops.map(dropView), placed: this.placedView ? this.placedView() : [], dog: this.dogView(), npc: this.npcView(), wishes: this.wishes, snowmen: this.snowmen,
       hands: [...this.hands.entries()].filter(([a, b]) => a < b || true).map(([a, b]) => [a, b]),
       mg: { shoot: this.shoot.lobby(), memory: this.memory.lobby() }, chat: this.chatLog.slice(-30),
-      acts: [...(this.visits.get(rec.id) || [])], claimed: rec.claims.includes(this.iid),
+      acts: [...(this.visits.get(rec.id) || [])], claimed: rec.claims.includes(this.iid), extras: this.extrasView(p),
     });
   }
   releaseThings(p) {
@@ -255,7 +256,7 @@ class Room {
       } else A.next = now + 5000;
     }
     this.shoot.tick(now); this.memory.tick(now);
-    this.eventsTick(now); this.koebesTick(now);
+    this.eventsTick(now); this.koebesTick(now); this.extrasTick(now);
     if (now - this.lastPs >= 66) {
       this.lastPs = now;
       const list = [];
@@ -408,15 +409,17 @@ class Room {
     p.rec.treeNext = now + cd;
     const S = D.TREE_SHAKE, spots = [], pick = () => {
       for (let tries = 0; tries < 30; tries++) {
-        const a = Math.random() * Math.PI * 2, r = 120 + Math.random() * 70;
+        const a = Math.random() * Math.PI * 2, r = 118 + Math.random() * 95;
         const x = Math.round(D.TREE.x + Math.cos(a) * r), y = Math.round(D.TREE.y + 10 + Math.abs(Math.sin(a)) * 80 + (Math.sin(a) < 0 ? 30 : 0));
-        if (D.blocked(x, y, 10) || spots.some((s) => Math.hypot(s.x - x, s.y - y) < 34)) continue;
+        if (D.blocked(x, y, 10) || spots.some((s) => Math.hypot(s.x - x, s.y - y) < 26)) continue;
         spots.push({ x, y }); return { x, y };
       }
       const f = { x: D.TREE.x + rnd(-80, 80) | 0, y: D.TREE.y + 60 }; spots.push(f); return f;
     };
     const steps = (S.max - S.min) / 10;
     for (let i = 0; i < S.bags; i++) this.drops.push({ id: ++this.dropSeq, ...pick(), kind: 'bag', cents: S.min + Math.floor(Math.random() * (steps + 1)) * 10, at: now, ready: now + 700 });
+    // and a shower of coins (€0.10–€0.50 each)
+    for (let i = 0; i < S.coins; i++) this.drops.push({ id: ++this.dropSeq, ...pick(), kind: 'tcoin', cents: S.coinMin + Math.floor(Math.random() * ((S.coinMax - S.coinMin) / 10 + 1)) * 10, at: now, ready: now + 700 });
     if (Math.random() < (this.gs.cfg.treeGiftChance ?? S.giftChance)) this.drops.push({ id: ++this.dropSeq, ...pick(), kind: 'gift', item: D.TREE_GIFTS[Math.floor(Math.random() * D.TREE_GIFTS.length)], at: now, ready: now + 700 });
     this.stat(p, 'treeShakes');
     this.broadcast({ t: 'treeShake', a: 'shake', id: p.id, next: p.rec.treeNext });
@@ -428,7 +431,8 @@ class Room {
     const got = this.drops.filter((d) => Math.hypot(d.x - p.x, d.y - p.y) < 30 && !(d.ready && now < d.ready) && !(d.kind === 'gift' && p.rec.inv.length >= MAX_INV));
     if (!got.length) return;
     for (const d of got) {
-      if (d.kind === 'bag') { p.rec.cents += d.cents; this.stat(p, 'earned', d.cents); this.toast(p, 'pickBag', { cents: d.cents }); }
+      if (d.kind === 'tcoin') { p.rec.cents += d.cents; this.stat(p, 'earned', d.cents); }
+      else if (d.kind === 'bag') { p.rec.cents += d.cents; this.stat(p, 'earned', d.cents); this.toast(p, 'pickBag', { cents: d.cents }); }
       else if (d.kind === 'gift') { this.addItem(p, this.newItem({ k: 'souv', id: d.item, giftFrom: 'Tannenbaum' })); this.toast(p, 'pickTreeGift', { item: d.item }); }
       else if (d.kind === 'coin') { const c = 100 + Math.floor(Math.random() * 5) * 50; p.rec.cents += c; this.stat(p, 'earned', c); this.toast(p, 'pickCoin', { cents: c }); }
       else if (p.rec.inv.length < MAX_INV) { const f = D.FOODS[d.kind]; this.addItem(p, this.newItem({ k: 'food', id: d.kind, n: f.portions, max: f.portions, giftFrom: 'Nikolaus' })); this.toast(p, 'pickItem', { item: d.kind }); }
@@ -488,7 +492,7 @@ class Room {
   on_leave(p) { this.remove(p); p.conn && (p.conn.room = null); }
   on_mv(p, m, now) {
     const dt = Math.min(1000, now - p.lastMv); p.lastMv = now;
-    const anim = ['idle', 'walk', 'run'].includes(m.a) ? m.a : 'idle';
+    const anim = ['idle', 'walk', 'run', 'skate', 'fall'].includes(m.a) ? m.a : 'idle';
     const d = [0, 1, 2, 3].includes(m.d) ? m.d : p.d;
     if (p.sit >= 0 || p.ride >= 0) { if (p.d !== d) { p.d = d; p.dirty = true; } return; }
     if (!num(m.x) || !num(m.y)) return;
@@ -508,21 +512,23 @@ class Room {
   }
   on_emote(p, m, now) {
     if (!EMOTES.includes(m.k) || now - p.lastEmote < 250) return;
+    if ((m.k === 'spin' || m.k === 'jump2') && !D.onIce(p.x, p.y)) return; // tricks only on the ice
     p.lastEmote = now;
     this.broadcast({ t: 'emote', id: p.id, k: m.k });
   }
   on_buy(p, m) {
-    const st = D.STALLS.find((s) => s.id === m.stall);
+    const st = D.SHOPS.find((s) => s.id === m.stall);
     if (!st || !st.items.includes(m.item)) return this.err(p, 'bad');
+    const kind = st.wear ? 'wear' : D.SOUVENIRS[m.item] ? 'souv' : 'food';
     if (!this.near(p, st.x, st.y + 30, 170)) return this.err(p, 'far');
     let target = p;
     if (m.forId && m.forId !== p.id) { target = this.other(p, m.forId); if (!target) return this.err(p, 'nofriend'); }
     if (target.rec.inv.length >= MAX_INV) return this.err(p, 'invfull');
     let price, it, mugItem = null;
-    if (st.souvenir) {
+    if (kind === 'souv') {
       price = D.SOUVENIRS[m.item].price;
       it = this.newItem({ k: 'souv', id: m.item });
-    } else if (st.wear) {
+    } else if (kind === 'wear') {
       price = D.WEARS[m.item].price;
       it = this.newItem({ k: 'wear', id: m.item });
     } else {
@@ -545,8 +551,8 @@ class Room {
     if (mugItem) { const f = D.FOODS[m.item]; Object.assign(mugItem, { k: 'drink', id: m.item, n: f.portions, max: f.portions }); it = mugItem; }
     else this.addItem(target, it);
     // a fresh purchase goes straight into your hand (souvenirs only if your hand is free)
-    if (target === p && (!st.souvenir || !p.rec.equip.held || mugItem)) { this.unequip(p.rec, it.uid); p.rec.equip.held = it.uid; }
-    this.act(p, st.souvenir || st.wear ? 'souvenir' : 'buy');
+    if (target === p && (kind !== 'souv' || !p.rec.equip.held || mugItem)) { this.unequip(p.rec, it.uid); p.rec.equip.held = it.uid; }
+    this.act(p, kind !== 'food' ? 'souvenir' : 'buy');
     p.rec.regular[st.id] = (p.rec.regular[st.id] || 0) + 1;
     this.stat(p, 'bought'); this.stat(p, 'spent', price); if (it.gold) this.stat(p, 'gold');
     this.sendMe(p);
@@ -580,7 +586,7 @@ class Room {
   }
   on_refund(p, m) {
     if (!D.HOT_STALLS.includes(m.stall)) return this.err(p, 'bad');
-    const st = D.STALLS.find((s) => s.id === m.stall);
+    const st = D.SHOPS.find((s) => s.id === m.stall);
     if (!this.near(p, st.x, st.y + 30, 170)) return this.err(p, 'far');
     const it = this.item(p, m.uid);
     if (!it || it.k !== 'mug' || it.dep !== true) return this.err(p, 'norefund');
@@ -686,7 +692,9 @@ class Room {
       const dd = Math.hypot(o.x - x1, o.y - 20 - y1 + 20);
       if (dd < best) { best = dd; hit = o.id; }
     }
+    if (this.fight) { for (const b of this.fight.bots) { const dd = Math.hypot(b.x - x1, b.y - y1); if (dd < best) { best = dd; hit = b.id; } } }
     if (hit) this.stat(p, 'snowHits');
+    if (hit && this.fight) this.fightHit(p.id, hit);
     this.broadcast({ t: 'snow', id: p.id, x0: p.x, y0: p.y, x1, y1, hit });
   }
   on_sit(p, m) {
@@ -970,3 +978,322 @@ class MemoryGame {
     this.pushAll(); this.pushLobby();
   }
 }
+
+
+// ================================================================ Extras: ice rink tag, Heinzelmännchen, Prost, choir, snowball fight, Wichteln
+const isDrink = (it) => !!it && it.k === 'drink' && (it.n || 0) > 0;
+Object.assign(Room.prototype, {
+  extrasInit() {
+    this.tag = null; this.tagNext = 0;
+    this.song = { c: -1, hits: new Map() };
+    this.fight = null; this.fightDay = -1;
+    this.wichtel = new Map(); this.wichtelDay = -1;
+    this.prostSeq = 0;
+  },
+  extrasView(p) {
+    return { tag: this.tagView(), fight: this.fightView(), wichtelIn: this.wichtel.has(p.id) };
+  },
+  held(p) { return this.item(p, p.rec.equip.held); },
+  // -------- Heinzelmännchen
+  on_heinzel(p, m) {
+    const h = D.HEINZEL.find((x) => x.id === m.id); if (!h) return this.err(p, 'bad');
+    const found = p.rec.heinzel || (p.rec.heinzel = []);
+    if (found.includes(h.id)) return;
+    if (D.heinzelDist(h, p.x, p.y) > D.HEINZEL_REACH + 30) return this.err(p, 'far');
+    found.push(h.id);
+    p.rec.cents += D.HEINZEL_REWARD.each; this.stat(p, 'heinzel'); this.stat(p, 'earned', D.HEINZEL_REWARD.each);
+    const all = found.length >= D.HEINZEL.length;
+    if (all) {
+      p.rec.cents += D.HEINZEL_REWARD.all; this.stat(p, 'earned', D.HEINZEL_REWARD.all);
+      if (!p.rec.inv.some((i) => i.k === 'wear' && i.id === 'heinzelhat')) this.addItem(p, this.newItem({ k: 'wear', id: 'heinzelhat' }));
+    }
+    this.act(p, 'heinzel');
+    this.sendMe(p);
+    if (p.conn) p.conn.send({ t: 'heinzel', id: h.id, n: found.length, all, cents: D.HEINZEL_REWARD.each + (all ? D.HEINZEL_REWARD.all : 0) });
+  },
+  // -------- Prost!
+  on_prost(p, m, now) {
+    if (now - (p.lastProst || 0) < D.PROST.cooldown) return;
+    if (!isDrink(this.held(p))) return this.err(p, 'prostNoDrink');
+    const mates = [...this.players.values()].filter((q) => q.id !== p.id && !q.away && q.ride < 0 && this.near(q, p.x, p.y, D.PROST.reach) && isDrink(this.held(q)));
+    const npcs = D.REGULARS.map((r, i) => (this.near(p, r.x, r.y, D.PROST.reach) ? i : -1)).filter((i) => i >= 0);
+    if (!mates.length && !npcs.length) return this.err(p, 'prostNone');
+    p.lastProst = now;
+    const day = this.clock(now).day, paid = [];
+    const pay = (a, b) => {
+      const k = 'd' + day + ':' + b.rec.id, log = a.rec.prost || (a.rec.prost = {});
+      for (const key of Object.keys(log)) if (!key.startsWith('d' + day + ':') && key !== 'n' + day) delete log[key];
+      if (log[k] || (log['n' + day] || 0) >= D.PROST.perDay) return;
+      log[k] = 1; log['n' + day] = (log['n' + day] || 0) + 1;
+      a.rec.cents += D.PROST.cents; this.stat(a, 'earned', D.PROST.cents); paid.push(a.id);
+    };
+    for (const q of mates) { pay(p, q); pay(q, p); q.lastProst = now; }
+    for (const q of [p, ...mates]) { this.stat(q, 'prost'); this.act(q, 'prost'); if (paid.includes(q.id)) this.sendMe(q); }
+    this.broadcast({ t: 'prost', seq: ++this.prostSeq, ids: [p.id, ...mates.map((q) => q.id)], npcs, x: Math.round(p.x), y: Math.round(p.y), paid, cents: D.PROST.cents });
+  },
+  // -------- sing along with the choir
+  on_sing(p, m, now) {
+    if (!num(m.c) || !num(m.k) || m.k < 0 || m.k >= D.SONG.notes.length) return;
+    if (!this.near(p, D.CHOIR_ZONE.x, D.CHOIR_ZONE.y, D.CHOIR_ZONE.r + 40)) return;
+    const el = now - this.created, cur = D.songAt(el).c;
+    if (m.c !== cur && m.c !== cur - 1) return;
+    const ok = Math.abs(el - D.noteTime(m.c, m.k)) <= D.SONG.window;
+    if (this.song.c !== m.c) { if (this.song.c >= 0 && this.song.c < m.c) this.songEnd(); this.song = { c: m.c, hits: new Map() }; }
+    let set = this.song.hits.get(p.id); if (!set) { set = new Set(); this.song.hits.set(p.id, set); }
+    if (ok) set.add(m.k);
+    if (p.conn) p.conn.send({ t: 'singAck', k: m.k, ok });
+  },
+  songEnd() {
+    const S = this.song; if (!S || S.c < 0 || !S.hits.size) { this.song = { c: -1, hits: new Map() }; return; }
+    const N = D.SONG.notes.length, parts = [...S.hits.entries()].filter(([, s]) => s.size > 0);
+    const total = parts.reduce((a, [, s]) => a + s.size, 0), team = parts.length ? total / (N * parts.length) : 0;
+    const power = team >= 0.7 ? (parts.length >= 2 ? 2 : 1) : team >= 0.4 ? 1 : 0;
+    for (const [id, s] of parts) {
+      const p = this.players.get(id); if (!p) continue;
+      const ratio = s.size / N; let cents = 0;
+      if (ratio >= 0.6) cents += 50;
+      if (parts.length >= 2 && team >= 0.7) cents += 100;
+      if (cents) { p.rec.cents += cents; this.stat(p, 'earned', cents); this.sendMe(p); }
+      this.stat(p, 'choir'); this.act(p, 'choir');
+      if (p.conn) p.conn.send({ t: 'choirScore', hits: s.size, n: N, team: Math.round(team * 100), parts: parts.length, cents });
+    }
+    this.broadcast({ t: 'choir', power, parts: parts.length });
+    this.song = { c: -1, hits: new Map() };
+  },
+  // -------- Fangen on the ice
+  tagView() { const T = this.tag; return T ? { until: T.until, caught: T.caught } : null; },
+  on_tagStart(p, m, now) {
+    if (this.tag) return;
+    if (!D.onIce(p.x, p.y)) return this.err(p, 'notOnIce');
+    if (now < this.tagNext) return this.err(p, 'tagWait');
+    this.tag = { until: now + D.TAG.dur, caught: {}, by: p.id, scores: {} };
+    this.broadcast({ t: 'tag', tag: this.tagView(), by: p.id });
+  },
+  on_tag(p, m, now) {
+    const T = this.tag; if (!T || !num(m.i) || m.i < 0 || m.i >= D.SKATERS.length || T.caught[m.i]) return;
+    if (!D.onIce(p.x, p.y)) return;
+    const s = D.skaterPos(m.i, now - this.created);
+    if (Math.hypot(s.x - p.x, s.y - p.y) > D.TAG.reach + 40) return;
+    T.caught[m.i] = p.id; T.scores[p.id] = (T.scores[p.id] || 0) + 1;
+    p.rec.cents += D.TAG.cents; this.stat(p, 'earned', D.TAG.cents); this.stat(p, 'tagged'); this.sendMe(p);
+    this.broadcast({ t: 'tag', tag: this.tagView(), caught: m.i, by: p.id });
+    if (Object.keys(T.caught).length >= D.SKATERS.length) this.tagEnd(now);
+  },
+  tagEnd(now) {
+    const T = this.tag; if (!T) return;
+    const ranked = Object.entries(T.scores).sort((a, b) => b[1] - a[1]);
+    let winner = null;
+    if (ranked.length && (ranked.length === 1 || ranked[0][1] > ranked[1][1])) {
+      const p = this.players.get(ranked[0][0]);
+      if (p) { winner = p.id; p.rec.cents += D.TAG.winBonus; this.stat(p, 'earned', D.TAG.winBonus); this.act(p, 'tag'); this.sendMe(p); }
+    }
+    this.tag = null; this.tagNext = now + D.TAG.cooldown;
+    this.broadcast({ t: 'tag', tag: null, result: { scores: T.scores, winner, bonus: D.TAG.winBonus } });
+  },
+  // -------- 22:00 snowball fight
+  fightView() { const F = this.fight; return F ? { teams: F.teams, score: F.score, bots: F.bots.map((b) => ({ id: b.id, team: b.team, look: b.look })), until: F.until } : null; },
+  fightStart(now, clk) {
+    const ids = [...this.players.values()].filter((p) => !p.away).map((p) => p.id);
+    const teams = {}; ids.forEach((id, i) => { teams[id] = i % 2 ? 'g' : 'r'; });
+    const count = { r: ids.filter((id) => teams[id] === 'r').length, g: ids.filter((id) => teams[id] === 'g').length };
+    let nb = D.FIGHT.bots + ((ids.length + D.FIGHT.bots) % 2);
+    const bots = [];
+    for (let i = 0; i < nb; i++) {
+      const team = count.r <= count.g ? 'r' : 'g'; count[team]++;
+      let x, y, tries = 0; do { x = rnd(D.FIGHT.x0 + 40, D.FIGHT.x1 - 40); y = rnd(D.FIGHT.y0 + 20, D.FIGHT.y1 - 20); } while (D.blocked(x, y, 10) && ++tries < 30);
+      bots.push({ id: 'bot' + i, team, x, y, tx: x, ty: y, d: 0, a: 'idle', next: now + rnd(1200, 2600), look: { hair: (i * 2 + 1) % 6, hairColor: (i * 3 + 2) % 8, skin: (i * 5) % 6, face: (i + 2) % 5, coat: team === 'r' ? 0 : 2, scarf: team === 'r' ? 0 : 3, hat: 1 + (i % 6) } });
+    }
+    const ev = D.EVENTS.find((e) => e.id === 'fight');
+    this.fight = { teams, score: { r: 0, g: 0 }, bots, hits: {}, until: this.created + (clk.day + ev.at + ev.dur) * this.gs.cfg.cycle, lastPush: 0 };
+    this.broadcast({ t: 'fight', fight: this.fightView(), start: true });
+  },
+  fightHit(throwerId, targetId) {
+    const F = this.fight; if (!F) return;
+    const team = (id) => F.teams[id] || (F.bots.find((b) => b.id === id) || {}).team;
+    const a = team(throwerId), b = team(targetId);
+    if (!a || !b || a === b) return;
+    F.score[a]++; F.hits[throwerId] = (F.hits[throwerId] || 0) + 1;
+    this.broadcast({ t: 'fight', score: F.score });
+  },
+  fightTick(now) {
+    const F = this.fight;
+    for (const p of this.players.values()) if (!p.away && !F.teams[p.id]) { const c = { r: 0, g: 0 }; for (const t of Object.values(F.teams)) c[t]++; for (const b of F.bots) c[b.team]++; F.teams[p.id] = c.r <= c.g ? 'r' : 'g'; this.broadcast({ t: 'fight', fight: this.fightView() }); }
+    const dt = 0.033;
+    for (const b of F.bots) {
+      // wander inside the snowfield
+      if (Math.hypot(b.tx - b.x, b.ty - b.y) < 8) { b.tx = rnd(D.FIGHT.x0 + 30, D.FIGHT.x1 - 30); b.ty = rnd(D.FIGHT.y0 + 15, D.FIGHT.y1 - 15); }
+      const dx = b.tx - b.x, dy = b.ty - b.y, L = Math.hypot(dx, dy) || 1, sp = 95 * dt;
+      const nx = b.x + dx / L * sp, ny = b.y + dy / L * sp;
+      if (!D.blocked(nx, ny, 8)) { b.x = nx; b.y = ny; b.a = 'walk'; } else { b.tx = b.x; b.ty = b.y; }
+      b.d = Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? 1 : 2) : dy < 0 ? 3 : 0;
+      if (now >= b.next) {
+        b.next = now + rnd(1500, 2700);
+        const foes = [...[...this.players.values()].filter((p) => !p.away && p.ride < 0 && F.teams[p.id] && F.teams[p.id] !== b.team), ...F.bots.filter((o) => o.team !== b.team)];
+        let tgt = null, bd = 380;
+        for (const o of foes) { const d = Math.hypot(o.x - b.x, o.y - b.y); if (d < bd) { bd = d; tgt = o; } }
+        if (tgt) {
+          const hit = Math.random() < 0.6 - bd / 1100;
+          const x1 = hit ? tgt.x : tgt.x + rnd(-50, 50), y1 = hit ? tgt.y : tgt.y + rnd(-30, 30);
+          b.d = Math.abs(tgt.x - b.x) > Math.abs(tgt.y - b.y) ? (tgt.x < b.x ? 1 : 2) : tgt.y < b.y ? 3 : 0; b.a = 'throw'; b.throwAt = now;
+          this.broadcast({ t: 'snow', id: b.id, x0: Math.round(b.x), y0: Math.round(b.y), x1: Math.round(x1), y1: Math.round(y1), hit: hit ? tgt.id : null, bot: true });
+          if (hit) this.fightHit(b.id, tgt.id);
+        }
+      }
+      if (b.throwAt && now - b.throwAt < 400) b.a = 'throw';
+    }
+    if (now - F.lastPush > 150) { F.lastPush = now; this.broadcast({ t: 'fbots', l: F.bots.map((b) => [b.id, Math.round(b.x), Math.round(b.y), b.d, b.a]) }); }
+  },
+  fightEnd() {
+    const F = this.fight; if (!F) return;
+    const win = F.score.r === F.score.g ? null : F.score.r > F.score.g ? 'r' : 'g';
+    const mvp = Object.entries(F.hits).filter(([id]) => this.players.has(id)).sort((a, b) => b[1] - a[1])[0];
+    for (const p of this.players.values()) {
+      const t = F.teams[p.id]; if (!t) continue;
+      let c = win === null ? D.FIGHT.lose + 50 : t === win ? D.FIGHT.win : D.FIGHT.lose;
+      if (mvp && mvp[0] === p.id) c += D.FIGHT.mvp;
+      p.rec.cents += c; this.stat(p, 'earned', c); this.stat(p, 'fight'); this.act(p, 'fight'); this.sendMe(p);
+      if (p.conn) p.conn.send({ t: 'fightEnd', score: F.score, team: t, win, cents: c, mvp: mvp ? (this.players.get(mvp[0]) || { rec: { name: '' } }).rec.name : null, myHits: F.hits[p.id] || 0 });
+    }
+    this.fight = null;
+    this.broadcast({ t: 'fight', fight: null });
+  },
+  // -------- Wichteln
+  on_wichtel(p, m, now) {
+    const clk = this.clock(now);
+    if (!clk.active.has('wichtel')) return this.err(p, 'wichtelClosed');
+    if (this.wichtelDay !== clk.day) { this.wichtel.clear(); this.wichtelDay = clk.day; }
+    if (this.wichtel.has(p.id)) return this.err(p, 'wichtelDone');
+    const it = this.item(p, m.uid);
+    if (!it || !['souv', 'food', 'wear', 'mug'].includes(it.k)) return this.err(p, 'bad');
+    this.removeItem(p, it.uid);
+    this.wichtel.set(p.id, { item: it, name: p.rec.name });
+    this.sendMe(p); this.broadcastPv(p.id); this.act(p, 'wichtel');
+    if (p.conn) p.conn.send({ t: 'wichtel', a: 'in', n: this.wichtel.size });
+    this.broadcast({ t: 'wichtel', a: 'count', n: this.wichtel.size });
+  },
+  wichtelSwap() {
+    const givers = [...this.wichtel.entries()]; this.wichtel.clear();
+    const present = givers.filter(([id]) => this.players.has(id));
+    if (!present.length) return;
+    const gifts = givers.map(([, g]) => g);
+    let order;
+    if (present.length === 1) {
+      // only one Wichtel: the Nikolaus swaps with you
+      const pool = ['christbaumkugel', 'glaszapfen', 'holzpferd', 'wichtel', 'glasvogel', 'lavendel', 'armband', 'duftkerze'];
+      order = [[present[0][0], { item: this.newItem({ k: 'souv', id: pool[Math.floor(Math.random() * pool.length)] }), name: 'Nikolaus' }]];
+    } else {
+      const rec = present.map(([id]) => id); let perm;
+      for (let tries = 0; tries < 50; tries++) { perm = [...gifts].sort(() => Math.random() - 0.5); if (perm.every((g, i) => i >= rec.length || g.name !== this.players.get(rec[i]).rec.name)) break; }
+      order = rec.map((id, i) => [id, perm[i % perm.length]]);
+    }
+    for (const [id, g] of order) {
+      const p = this.players.get(id); if (!p) continue;
+      const it = { ...g.item, uid: this.gs.rid(12), giftFrom: 'Wichtel' };
+      if (p.rec.inv.length < MAX_INV) this.addItem(p, it);
+      this.sendMe(p); this.stat(p, 'wichtel');
+      if (p.conn) p.conn.send({ t: 'wichtel', a: 'got', item: { k: it.k, id: it.id, design: it.design || null }, from: g.name });
+    }
+  },
+  extrasTick(now) {
+    const clk = this.clock(now);
+    if (this.tag && now >= this.tag.until) this.tagEnd(now);
+    if (this.song.c >= 0) { const el = now - this.created; if (el > D.noteTime(this.song.c, D.SONG.notes.length - 1) + D.SONG.beat * 2) this.songEnd(); }
+    if (clk.active.has('fight')) { if (!this.fight && this.fightDay !== clk.day) { this.fightDay = clk.day; this.fightStart(now, clk); } if (this.fight) this.fightTick(now); }
+    else if (this.fight) this.fightEnd();
+    if (!clk.active.has('wichtel') && this.wichtel.size && (this.wichtelDay !== clk.day || clk.u >= D.EVENTS.find((e) => e.id === 'wichtel').at)) this.wichtelSwap();
+  },
+});
+
+// ================================================================ Costumed characters: a joke every time, a gift once per evening
+Object.assign(Room.prototype, {
+  on_costume(p, m, now) {
+    if (!num(m.i) || m.i < 0 || m.i >= D.COSTUMES.length) return;
+    if (now - (p.lastCostume || 0) < 1500) return;
+    const c = D.COSTUMES[m.i], pos = D.costumePos(m.i, now - this.created);
+    if (Math.hypot(pos.x - p.x, pos.y - p.y) > 120) return this.err(p, 'far');
+    p.lastCostume = now;
+    const day = this.clock(now).day, key = day + ':' + c.id;
+    const talks = p.rec.npcTalk || (p.rec.npcTalk = {}), gifts = p.rec.npcGift || (p.rec.npcGift = {});
+    for (const k of Object.keys(talks)) if (!k.startsWith(day + ':')) delete talks[k];
+    for (const k of Object.keys(gifts)) if (!k.startsWith(day + ':')) delete gifts[k];
+    talks[key] = (talks[key] || 0) + 1;
+    let line; do { line = Math.floor(Math.random() * c.lines); } while (c.lines > 1 && line === p.lastLine?.[c.id]);
+    (p.lastLine || (p.lastLine = {}))[c.id] = line;
+    let gift = null, cents = 0;
+    if (!gifts[key] && (Math.random() < 0.45 || talks[key] >= 3)) {
+      const [k, v] = c.gifts[Math.floor(Math.random() * c.gifts.length)];
+      if (k === 'cents') { cents = v; p.rec.cents += v; this.stat(p, 'earned', v); gifts[key] = 1; }
+      else if (p.rec.inv.length < MAX_INV) {
+        const it = k === 'food' ? this.newItem({ k: 'food', id: v, n: D.FOODS[v].portions, max: D.FOODS[v].portions, giftFrom: c.name }) : this.newItem({ k: 'souv', id: v, giftFrom: c.name });
+        this.addItem(p, it); gift = itemView(it); gifts[key] = 1;
+      }
+      if (gifts[key]) { this.stat(p, 'npcGift'); this.sendMe(p); }
+    }
+    this.stat(p, 'npcTalk'); this.act(p, 'costume');
+    if (p.conn) p.conn.send({ t: 'costume', i: m.i, line, gift, cents });
+    this.broadcast({ t: 'costumeSay', i: m.i, line, to: p.id }, p.id);
+  },
+});
+
+// ================================================================ Souvenirs set down in the world, and the arcade booths
+Object.assign(Room.prototype, {
+  placedView() { return (this.placed || []).map((o) => ({ id: o.id, owner: o.owner, name: o.name, item: itemView(o.item), x: o.x, y: o.y, s: o.s })); },
+  on_place(p, m) {
+    this.placed = this.placed || []; this.placeSeq = this.placeSeq || 0;
+    const it = this.item(p, m.uid);
+    if (!it || !['souv', 'wear', 'mug'].includes(it.k)) return this.err(p, 'bad');
+    if (this.placed.filter((o) => o.owner === p.id).length >= D.PLACE.perPlayer) return this.err(p, 'placeMax');
+    if (this.placed.length >= D.PLACE.room) return this.err(p, 'placeFull');
+    // snap onto a table or a bench nearby, otherwise set it down at your feet
+    let x = p.x + (p.d === 1 ? -16 : p.d === 2 ? 16 : 0), y = p.y + (p.d === 3 ? -10 : 8), s = 'ground';
+    const near = (list) => list.map((o) => ({ o, d: Math.hypot(o.x - p.x, o.y - p.y) })).sort((a, b) => a.d - b.d)[0];
+    const tb = near(D.TABLES), bn = near(D.BENCHES);
+    const onIt = (o, w) => this.placed.filter((q) => q.s !== 'ground' && Math.abs(q.y - o.y) < 2 && Math.abs(q.x - o.x) < w).length;
+    if (tb && tb.d < D.PLACE.snap && onIt(tb.o, 30) < 3) { s = 'table'; x = tb.o.x + [-10, 10, 0][onIt(tb.o, 30)]; y = tb.o.y; }
+    else if (bn && bn.d < D.PLACE.snap + 10 && onIt(bn.o, 40) < 3) { s = 'bench'; x = bn.o.x + [-20, 20, 0][onIt(bn.o, 40)]; y = bn.o.y; }
+    else if (D.blocked(x, y, 4)) { x = p.x; y = p.y + 4; }
+    this.removeItem(p, it.uid);
+    this.placed.push({ id: ++this.placeSeq, owner: p.id, name: p.rec.name, item: it, x: Math.round(x), y: Math.round(y), s });
+    this.act(p, 'place'); this.sendMe(p); this.broadcastPv(p.id);
+    this.broadcast({ t: 'placed', list: this.placedView(), by: p.id, s });
+  },
+  on_unplace(p, m) {
+    const i = (this.placed || []).findIndex((o) => o.id === m.id); if (i < 0) return;
+    const o = this.placed[i];
+    if (o.owner !== p.id) return this.err(p, 'notYours');
+    if (Math.hypot(o.x - p.x, o.y - p.y) > 90) return this.err(p, 'far');
+    if (p.rec.inv.length >= MAX_INV) return this.err(p, 'invfull');
+    this.placed.splice(i, 1); this.addItem(p, o.item); this.sendMe(p);
+    this.broadcast({ t: 'placed', list: this.placedView() });
+  },
+  // -------- arcade booths: Tassenturm, Zuckerguss, Mandel-Fang
+  on_arcade(p, m, now) {
+    if (m.a === 'start') {
+      const A = D.ARCADE[m.g], b = D.BOOTHS.find((x) => x.id === m.g); if (!A || !b) return this.err(p, 'bad');
+      if (!this.near(p, b.x, b.y + 40, 190)) return this.err(p, 'far');
+      if (p.rec.cents < A.fee) return this.err(p, 'money');
+      p.rec.cents -= A.fee; this.stat(p, 'spent', A.fee); this.sendMe(p);
+      p.arcade = { g: m.g, seed: Math.floor(Math.random() * 1e9), t0: now };
+      if (p.conn) p.conn.send({ t: 'arcade', a: 'go', g: m.g, seed: p.arcade.seed });
+      return;
+    }
+    if (m.a === 'end') {
+      const S = p.arcade; if (!S) return; p.arcade = null;
+      const A = D.ARCADE[S.g], el = now - S.t0; let score = Math.max(0, Math.floor(Number(m.score) || 0));
+      if (S.g === 'tower') score = Math.min(score, A.max, Math.floor(el / A.perDrop));
+      else if (S.g === 'icing') score = el < A.minMs ? 0 : Math.min(score, A.max);
+      else if (S.g === 'catch') { const pat = D.catchPattern(S.seed), max = pat.reduce((a, o) => a + Math.max(0, D.CATCH_PTS[o.kind]), 0); score = Math.min(score, max, el < A.dur - 2500 ? Math.floor(max * el / A.dur) : max); }
+      let cents = 0; for (const [s, c] of A.tiers) if (score >= s) cents = c;
+      let prize = null;
+      const day = this.clock(now).day, key = day + ':' + S.g, log = p.rec.arcadePrize || (p.rec.arcadePrize = {});
+      for (const k of Object.keys(log)) if (!k.startsWith(day + ':')) delete log[k];
+      if (score >= A.prizeAt && !log[key] && p.rec.inv.length < MAX_INV) {
+        const [k, id] = A.prize; const it = k === 'food' ? this.newItem({ k: 'food', id, n: D.FOODS[id].portions, max: D.FOODS[id].portions, giftFrom: 'Preis' }) : this.newItem({ k: 'souv', id, giftFrom: 'Preis' });
+        this.addItem(p, it); prize = itemView(it); log[key] = 1;
+      }
+      if (cents) { p.rec.cents += cents; this.stat(p, 'earned', cents); }
+      this.stat(p, 'arcade'); this.act(p, 'arcade'); this.sendMe(p);
+      if (p.conn) p.conn.send({ t: 'arcade', a: 'result', g: S.g, score, cents, prize });
+    }
+  },
+});
